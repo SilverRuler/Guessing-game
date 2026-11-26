@@ -17,7 +17,7 @@ const SCHEDULE_END_MIN = 3; // 14:00:00 ~ 14:03:00 KST
 
 const WARNING_DURATION_MS = 4_000;     // 마감 직후 이탈 경고 배너 4초
 const PICK_DURATION_MS = 30_000;       // 숫자 선택 30초
-const COLLISION_PAUSE_MS = 5_500;      // 충돌 공개 후 서든데스 전환 5.5초
+const COLLISION_PAUSE_MS = 10_000;     // 충돌 공개 후 서든데스 전환 10초
 const FINISHED_HOLD_MS = 60_000;       // 결과 표시 후 IDLE 복귀 60초
 const MAX_SUDDEN_DEATH = 3;            // 서든데스 재경기 최대 3회
 
@@ -572,7 +572,7 @@ export class GuessingGameEngine {
       this.phaseEndsAt = now + COLLISION_PAUSE_MS;
 
       this.addSystemChat(
-        `💥 전원 중복 충돌! 유일한 숫자가 없습니다! 5초 뒤 서든데스 재경기 (${this.suddenDeathCount}/${MAX_SUDDEN_DEATH}차전 · 30초) 시작!`
+        `💥 전원 중복 충돌! 유일한 숫자가 없습니다! 10초 뒤 서든데스 재경기 (${this.suddenDeathCount}/${MAX_SUDDEN_DEATH}차전 · 30초) 시작!`
       );
       this.broadcastState();
 
