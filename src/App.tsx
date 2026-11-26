@@ -487,6 +487,52 @@ export default function App() {
     [game?.players]
   );
 
+  // 미니게임 모달 & 확인 단축키: Enter = 확인(입장/숫자 확정), Escape = 취소/닫기, 1~9 = 숫자 선택
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing) return;
+      const target = e.target as HTMLElement | null;
+      const isTyping = Boolean(
+        target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)
+      );
+
+      if (isAdminModalOpen) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setIsAdminModalOpen(false);
+        }
+        return;
+      }
+
+      if (isTyping || !game) return;
+
+      if (game.phase === 'LOBBY' && !game.myMember && selectedNick && !joinedMemberSet.has(selectedNick)) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          handleJoin();
+        }
+        return;
+      }
+
+      if (game.phase === 'PICKING' && game.myMember && !game.myEliminated && game.myPick === null) {
+        if (e.key >= '1' && e.key <= '9') {
+          e.preventDefault();
+          setDraftPick(Number(e.key));
+          sfx.tick(false);
+        } else if (e.key === 'Enter' && draftPick !== null) {
+          e.preventDefault();
+          handleConfirmPick();
+        } else if (e.key === 'Escape' && draftPick !== null) {
+          e.preventDefault();
+          setDraftPick(null);
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
   const alivePlayers = useMemo(
     () => (game?.players || []).filter((p) => !p.eliminated),
     [game?.players]
