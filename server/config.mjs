@@ -163,8 +163,14 @@ export async function grantMinigameWinnerTickets(member, meta = {}) {
   const newBalance = typeof res?.tickets === 'number' ? res.tickets : REWARD_TICKETS;
 
   const logId = `glog_${now}_${Math.random().toString(36).slice(2, 7)}`;
-  const modeLabel = meta.mode === 'guerrilla' ? '게릴라 눈치게임' : '눈치게임';
-  const msg = `🎲 [${modeLabel} 우승] ${member}님이 단독 최저 숫자 [${meta.winnerNumber}]로 우승하여 뽑기권 +${REWARD_TICKETS}장을 획득했습니다! (보유 ${newBalance}장)`;
+  const modeLabel = meta.mode === 'guerrilla' ? '게릴라 미니게임' : '미니게임';
+  const winDetail =
+    meta.gameType === 'solo'
+      ? '단독 입장 자동 승리'
+      : meta.gameType === 'rps'
+      ? `가위바위보 [${meta.winnerChoiceLabel || meta.winnerNumber}] 승리`
+      : `단독 최저 숫자 [${meta.winnerNumber}] 우승`;
+  const msg = `🎲 [${modeLabel} 우승] ${member}님이 ${winDetail}로 뽑기권 +${REWARD_TICKETS}장을 획득했습니다! (보유 ${newBalance}장)`;
 
   await db.collection('gacha_logs').insertOne({
     _id: logId,
@@ -174,9 +180,11 @@ export async function grantMinigameWinnerTickets(member, meta = {}) {
     message: msg,
     meta: {
       game: 'guessing-game',
+      gameType: meta.gameType || 'number',
       roundId: meta.roundId || null,
       mode: meta.mode || 'regular',
       winnerNumber: meta.winnerNumber,
+      winnerChoiceLabel: meta.winnerChoiceLabel || null,
       participantsCount: meta.participantsCount || 0,
       suddenDeathCount: meta.suddenDeathCount || 0,
       ticketsGranted: REWARD_TICKETS,

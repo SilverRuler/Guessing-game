@@ -15,11 +15,21 @@ const SCHEDULE_HOUR = 14;
 const SCHEDULE_START_MIN = 0;
 const SCHEDULE_END_MIN = 3; // 14:00:00 ~ 14:03:00 KST
 
-const WARNING_DURATION_MS = 4_000;     // 마감 직후 이탈 경고 배너 4초
-const PICK_DURATION_MS = 30_000;       // 숫자 선택 30초
-const COLLISION_PAUSE_MS = 10_000;     // 충돌 공개 후 서든데스 전환 10초
+const WARNING_DURATION_MS = 5_000;     // 마감 직후 5초 카운트다운 (5sec_count.mp3 동기화)
+const PICK_DURATION_MS = 30_000;       // 선택 30초
+const COLLISION_PAUSE_MS = 10_000;     // 충돌/무승부 공개 후 서든데스 전환 10초
 const FINISHED_HOLD_MS = 60_000;       // 결과 표시 후 IDLE 복귀 60초
-const MAX_SUDDEN_DEATH = 3;            // 서든데스 재경기 최대 3회
+const MAX_SUDDEN_DEATH = 3;            // 서든데스/데스매치 재경기 최대 3회
+
+const RPS_LABELS = {
+  1: '✌️ 가위',
+  2: '✊ 바위',
+  3: '✋ 보',
+};
+
+function doesRpsBeat(a, b) {
+  return (a === 1 && b === 3) || (a === 2 && b === 1) || (a === 3 && b === 2);
+}
 
 const BOT_NAMES = [
   '🤖 봇-알파',
@@ -35,6 +45,7 @@ export class GuessingGameEngine {
     this.clients = new Set(); // WebSocket set
     this.phase = 'IDLE'; // IDLE | LOBBY | WARNING | PICKING | COLLISION | FINISHED
     this.mode = 'regular'; // regular | guerrilla | test
+    this.gameType = 'number'; // solo | rps | number
     this.roundId = null;
     this.phaseStartedAt = Date.now();
     this.phaseEndsAt = null;
@@ -124,6 +135,7 @@ export class GuessingGameEngine {
     const now = Date.now();
     this.phase = 'LOBBY';
     this.mode = mode;
+    this.gameType = 'number';
     this.roundId = `guess_${now}_${Math.random().toString(36).slice(2, 6)}`;
     this.phaseStartedAt = now;
     this.phaseEndsAt = now + durationMs;
@@ -326,24 +338,53 @@ export class GuessingGameEngine {
     this.clearTimers();
 
     if (this.players.size === 0) {
+      this.gameType = 'number';
       this.finishRound({
         outcome: 'NO_PLAYERS',
         summaryText: '참가자가 없어 라운드가 종료되었습니다.',
         winner: null,
         winnerNumber: null,
+        winnerChoiceLabel: null,
         buckets: this.buildEmptyBuckets(),
       });
       return;
     }
+
+    // 1명 단독 입장: 게임 실행 없이 즉시 자동 승리!
+    if (this.players.size === 1) {
+      this.gameType = 'solo';
+      const sole = [...this.players.values()][0];
+      this.addSystemChat(
+        `🎉 입장 마감! ${sole.member}님 단독 입장으로 게임 실행 없이 자동 우승했습니다!`
+      );
+      this.finishRound({
+        outcome: 'WINNER',
+        summaryText: `🎉 ${sole.member}님이 단독 입장으로 게임 실행 없이 자동 우승했습니다!`,
+        winner: sole.member,
+        winnerNumber: null,
+        winnerChoiceLabel: '단독 입장 자동 승리',
+        buckets: [],
+      });
+      return;
+    }
+
+    // 2명 = 가위바위보(rps), 3명 이상 = 1~9 눈치게임(number)
+    this.gameType = this.players.size === 2 ? 'rps' : 'number';
 
     const now = Date.now();
     this.phase = 'WARNING';
     this.phaseStartedAt = now;
     this.phaseEndsAt = now + WARNING_DURATION_MS;
 
-    this.addSystemChat(
-      `🚨 입장 마감! 총 ${this.players.size}명 확정! 지금부터 새로고침·화면 이탈 시 즉시 탈락(OUT)됩니다!`
-    );
+    if (this.gameType === 'rps') {
+      this.addSystemChat(
+        `🚨 입장 마감! 2명 확정 → ✊✌️✋ 가위바위보 1:1 대결로 전환됩니다! 5초 카운트다운 시작! (지금부터 새로고침·화면 이탈 시 즉시 탈락!)`
+      );
+    } else {
+      this.addSystemChat(
+        `🚨 입장 마감! 총 ${this.players.size}명 확정! 5초 뒤 1~9 눈치게임 시작! (지금부터 새로고침·화면 이탈 시 즉시 탈락!)`
+      );
+    }
     this.broadcastState();
 
     this.phaseTimer = setTimeout(() => {
@@ -360,7 +401,22 @@ export class GuessingGameEngine {
         summaryText: '전원 이탈로 생존자가 없어 게임이 종료되었습니다.',
         winner: null,
         winnerNumber: null,
-        buckets: this.buildEmptyBuckets(),
+        winnerChoiceLabel: null,
+        buckets: this.gameType === 'rps' ? this.buildEmptyRpsBuckets() : this.buildEmptyBuckets(),
+      });
+      return;
+    }
+
+    // 대기/충돌 중 이탈로 생존자가 1명만 남은 경우 즉시 부전승 처리
+    if (alivePlayers.length === 1) {
+      const survivor = alivePlayers[0];
+      this.finishRound({
+        outcome: 'WINNER',
+        summaryText: `🏆 상대 이탈로 최후 생존자 ${survivor.member}님이 부전승 우승했습니다!`,
+        winner: survivor.member,
+        winnerNumber: null,
+        winnerChoiceLabel: '상대 이탈 부전승',
+        buckets: this.gameType === 'rps' ? this.buildEmptyRpsBuckets() : this.buildEmptyBuckets(),
       });
       return;
     }
@@ -375,13 +431,23 @@ export class GuessingGameEngine {
     this.phaseStartedAt = now;
     this.phaseEndsAt = now + PICK_DURATION_MS;
 
-    const roundTitle =
-      this.suddenDeathCount === 0
-        ? '본선 1라운드'
-        : `⚡ 서든데스 재경기 (${this.suddenDeathCount}/${MAX_SUDDEN_DEATH}차전)`;
-    this.addSystemChat(
-      `🎯 [${roundTitle}] 시작! 30초 안에 1~9 중 중복되지 않을 가장 낮은 숫자를 선택하세요! (생존 ${alivePlayers.length}명)`
-    );
+    if (this.gameType === 'rps') {
+      const roundTitle =
+        this.suddenDeathCount === 0
+          ? '✊✌️✋ 가위바위보 본선'
+          : `⚡ 가위바위보 데스매치 (${this.suddenDeathCount}/${MAX_SUDDEN_DEATH}차전)`;
+      this.addSystemChat(
+        `✊✌️✋ [${roundTitle}] 시작! 30초 안에 가위 · 바위 · 보 중 하나를 선택하세요!`
+      );
+    } else {
+      const roundTitle =
+        this.suddenDeathCount === 0
+          ? '본선 1라운드'
+          : `⚡ 서든데스 재경기 (${this.suddenDeathCount}/${MAX_SUDDEN_DEATH}차전)`;
+      this.addSystemChat(
+        `🎯 [${roundTitle}] 시작! 30초 안에 1~9 중 중복되지 않을 가장 낮은 숫자를 선택하세요! (생존 ${alivePlayers.length}명)`
+      );
+    }
     this.broadcastState();
 
     // 테스트 모드 봇 자동 선택 스케줄
@@ -390,10 +456,13 @@ export class GuessingGameEngine {
       const delayMs = 1500 + Math.floor(Math.random() * 4500);
       const t = setTimeout(() => {
         if (this.phase !== 'PICKING' || p.eliminated || p.pick !== null) return;
-        // 눈치게임다운 가중 분포 (1~5에 몰리게 해 충돌/서든데스 테스트가 잘 나오도록)
-        const weights = [1, 1, 1, 2, 2, 2, 3, 3, 4, 4, 5, 6, 7, 8, 9];
-        const chosen = weights[Math.floor(Math.random() * weights.length)];
-        p.pick = chosen;
+        if (this.gameType === 'rps') {
+          p.pick = 1 + Math.floor(Math.random() * 3);
+        } else {
+          // 눈치게임다운 가중 분포 (1~5에 몰리게 해 충돌/서든데스 테스트가 잘 나오도록)
+          const weights = [1, 1, 1, 2, 2, 2, 3, 3, 4, 4, 5, 6, 7, 8, 9];
+          p.pick = weights[Math.floor(Math.random() * weights.length)];
+        }
         p.pickedAt = Date.now();
         this.broadcastState();
         this.checkPickingCompletion();
@@ -410,7 +479,7 @@ export class GuessingGameEngine {
     if (this.phase !== 'PICKING') {
       return this.sendToClient(ws, {
         type: 'error',
-        message: '현재 숫자를 선택할 수 있는 단계가 아닙니다.',
+        message: '현재 선택할 수 있는 단계가 아닙니다.',
       });
     }
     const member = ws.joinedMember;
@@ -428,14 +497,22 @@ export class GuessingGameEngine {
       });
     }
     if (p.pick !== null) {
+      const pickedText = this.gameType === 'rps' ? (RPS_LABELS[p.pick] || String(p.pick)) : `숫자 [${p.pick}]`;
       return this.sendToClient(ws, {
         type: 'error',
-        message: `이미 숫자 [${p.pick}] 선택을 확정했습니다. (변경 불가)`,
+        message: `이미 ${pickedText} 선택을 확정했습니다. (변경 불가)`,
       });
     }
 
     const num = Number(rawNumber);
-    if (!Number.isInteger(num) || num < 1 || num > 9) {
+    if (this.gameType === 'rps') {
+      if (!Number.isInteger(num) || num < 1 || num > 3) {
+        return this.sendToClient(ws, {
+          type: 'error',
+          message: '가위(1), 바위(2), 보(3) 중 하나를 선택해주세요.',
+        });
+      }
+    } else if (!Number.isInteger(num) || num < 1 || num > 9) {
       return this.sendToClient(ws, {
         type: 'error',
         message: '1부터 9 사이의 정수를 선택해주세요.',
@@ -445,7 +522,7 @@ export class GuessingGameEngine {
     p.pick = num;
     p.pickedAt = Date.now();
 
-    // 본인에게만 확정 숫자 응답 (타인에게는 비공개)
+    // 본인에게만 확정 선택 응답 (타인에게는 비공개)
     this.sendToClient(ws, { type: 'pick_confirmed', number: num });
     this.broadcastState();
     this.checkPickingCompletion();
@@ -455,6 +532,12 @@ export class GuessingGameEngine {
     if (this.phase !== 'PICKING') return;
     const alive = [...this.players.values()].filter((p) => !p.eliminated);
     if (alive.length === 0) {
+      this.clearTimers();
+      this.evaluatePickingPhase(false);
+      return;
+    }
+    // 2인 이상 게임 중 이탈로 생존자 1명만 남으면 즉시 판정 (부전승)
+    if (alive.length === 1 && this.players.size >= 2) {
       this.clearTimers();
       this.evaluatePickingPhase(false);
       return;
@@ -477,9 +560,193 @@ export class GuessingGameEngine {
     return buckets;
   }
 
+  buildEmptyRpsBuckets() {
+    return [1, 2, 3].map((n) => ({
+      number: n,
+      label: RPS_LABELS[n],
+      members: [],
+      status: 'empty',
+    }));
+  }
+
+  evaluateRpsPhase(timedOut = false) {
+    const now = Date.now();
+    if (timedOut) {
+      for (const p of this.players.values()) {
+        if (!p.eliminated && p.pick === null) {
+          p.eliminated = true;
+          p.eliminatedReason = '30초 시간 초과 탈락';
+          p.eliminatedAt = now;
+          this.addSystemChat(`⏰ ${p.member}님 30초 시간 초과로 탈락!`);
+        }
+      }
+    }
+
+    const aliveAll = [...this.players.values()].filter((p) => !p.eliminated);
+    const validPickers = aliveAll.filter((p) => typeof p.pick === 'number' && p.pick >= 1 && p.pick <= 3);
+
+    // 한 명이 이탈/미제출로 1명만 생존한 경우
+    if (aliveAll.length === 1 && (validPickers.length === 1 || !timedOut)) {
+      const sole = aliveAll[0];
+      const buckets = this.buildEmptyRpsBuckets();
+      if (sole.pick && sole.pick >= 1 && sole.pick <= 3) {
+        buckets[sole.pick - 1].members.push(sole.member);
+        buckets[sole.pick - 1].status = 'winner';
+      }
+      const rec = {
+        step: this.suddenDeathCount,
+        gameType: 'rps',
+        title: this.suddenDeathCount === 0 ? '가위바위보 본선' : `데스매치 ${this.suddenDeathCount}차전`,
+        buckets,
+        winner: sole.member,
+        winnerNumber: sole.pick || null,
+        winnerChoiceLabel: sole.pick ? RPS_LABELS[sole.pick] : '상대 이탈 부전승',
+        validCount: validPickers.length,
+        evaluatedAt: now,
+      };
+      this.subRoundHistory.push(rec);
+      this.lastReveal = rec;
+      this.finishRound({
+        outcome: 'WINNER',
+        summaryText: `🏆 상대 이탈/미제출로 ${sole.member}님이 부전승 우승했습니다!`,
+        winner: sole.member,
+        winnerNumber: sole.pick || null,
+        winnerChoiceLabel: sole.pick ? RPS_LABELS[sole.pick] : '상대 이탈 부전승',
+        buckets,
+      });
+      return;
+    }
+
+    if (validPickers.length === 0) {
+      const buckets = this.buildEmptyRpsBuckets();
+      this.finishRound({
+        outcome: 'NO_SURVIVORS',
+        summaryText: '전원 탈락(이탈 또는 시간 초과)으로 승자 없이 종료되었습니다.',
+        winner: null,
+        winnerNumber: null,
+        winnerChoiceLabel: null,
+        buckets,
+      });
+      return;
+    }
+
+    if (validPickers.length === 1) {
+      const sole = validPickers[0];
+      const buckets = this.buildEmptyRpsBuckets();
+      buckets[sole.pick - 1].members.push(sole.member);
+      buckets[sole.pick - 1].status = 'winner';
+      const rec = {
+        step: this.suddenDeathCount,
+        gameType: 'rps',
+        title: this.suddenDeathCount === 0 ? '가위바위보 본선' : `데스매치 ${this.suddenDeathCount}차전`,
+        buckets,
+        winner: sole.member,
+        winnerNumber: sole.pick,
+        winnerChoiceLabel: RPS_LABELS[sole.pick],
+        validCount: 1,
+        evaluatedAt: now,
+      };
+      this.subRoundHistory.push(rec);
+      this.lastReveal = rec;
+      this.finishRound({
+        outcome: 'WINNER',
+        summaryText: `🏆 상대 시간 초과로 ${sole.member}님([${RPS_LABELS[sole.pick]}])이 우승했습니다!`,
+        winner: sole.member,
+        winnerNumber: sole.pick,
+        winnerChoiceLabel: RPS_LABELS[sole.pick],
+        buckets,
+      });
+      return;
+    }
+
+    const [p1, p2] = validPickers;
+    const isDraw = p1.pick === p2.pick;
+    let winPlayer = null;
+    let losePlayer = null;
+    if (!isDraw) {
+      if (doesRpsBeat(p1.pick, p2.pick)) {
+        winPlayer = p1;
+        losePlayer = p2;
+      } else {
+        winPlayer = p2;
+        losePlayer = p1;
+      }
+    }
+
+    const buckets = this.buildEmptyRpsBuckets();
+    if (isDraw) {
+      buckets[p1.pick - 1].members.push(p1.member, p2.member);
+      buckets[p1.pick - 1].status = 'duplicate';
+    } else {
+      buckets[winPlayer.pick - 1].members.push(winPlayer.member);
+      buckets[winPlayer.pick - 1].status = 'winner';
+      buckets[losePlayer.pick - 1].members.push(losePlayer.member);
+      buckets[losePlayer.pick - 1].status = 'unique_lost';
+    }
+
+    const rec = {
+      step: this.suddenDeathCount,
+      gameType: 'rps',
+      title: this.suddenDeathCount === 0 ? '가위바위보 본선' : `데스매치 ${this.suddenDeathCount}차전`,
+      buckets,
+      winner: winPlayer ? winPlayer.member : null,
+      winnerNumber: winPlayer ? winPlayer.pick : null,
+      winnerChoiceLabel: winPlayer ? RPS_LABELS[winPlayer.pick] : null,
+      validCount: validPickers.length,
+      evaluatedAt: now,
+    };
+    this.subRoundHistory.push(rec);
+    this.lastReveal = rec;
+
+    if (winPlayer && losePlayer) {
+      this.finishRound({
+        outcome: 'WINNER',
+        summaryText: `🏆 ${winPlayer.member}님이 [${RPS_LABELS[winPlayer.pick]}](으)로 ${losePlayer.member}님([${RPS_LABELS[losePlayer.pick]}])을 이기고 우승했습니다!`,
+        winner: winPlayer.member,
+        winnerNumber: winPlayer.pick,
+        winnerChoiceLabel: RPS_LABELS[winPlayer.pick],
+        buckets,
+      });
+      return;
+    }
+
+    // 무승부 -> 데스매치 최대 3회
+    if (this.suddenDeathCount < MAX_SUDDEN_DEATH) {
+      this.suddenDeathCount += 1;
+      this.phase = 'COLLISION';
+      this.phaseStartedAt = now;
+      this.phaseEndsAt = now + COLLISION_PAUSE_MS;
+
+      this.addSystemChat(
+        `🤝 가위바위보 무승부! 둘 다 [${RPS_LABELS[p1.pick]}]! 10초 뒤 데스매치 (${this.suddenDeathCount}/${MAX_SUDDEN_DEATH}차전 · 30초) 시작!`
+      );
+      this.broadcastState();
+
+      this.phaseTimer = setTimeout(() => {
+        this.startPickingPhase();
+      }, COLLISION_PAUSE_MS);
+      return;
+    }
+
+    // 3회까지 비기면 승자 없음
+    this.finishRound({
+      outcome: 'DRAW_MAX_RETRIES',
+      summaryText: `🤝 가위바위보 데스매치 ${MAX_SUDDEN_DEATH}차전까지 모두 비겼습니다! 이번 판은 승자가 없습니다.`,
+      winner: null,
+      winnerNumber: null,
+      winnerChoiceLabel: null,
+      buckets,
+    });
+  }
+
   evaluatePickingPhase(timedOut = false) {
     if (this.phase !== 'PICKING') return;
     this.clearTimers();
+
+    if (this.gameType === 'rps') {
+      this.evaluateRpsPhase(timedOut);
+      return;
+    }
 
     const now = Date.now();
     // 시간 초과 미제출자 탈락 처리
@@ -523,6 +790,7 @@ export class GuessingGameEngine {
 
     const subRoundRecord = {
       step: this.suddenDeathCount,
+      gameType: 'number',
       title:
         this.suddenDeathCount === 0
           ? '본선 라운드'
@@ -530,19 +798,34 @@ export class GuessingGameEngine {
       buckets,
       winner,
       winnerNumber,
+      winnerChoiceLabel: winnerNumber !== null ? `숫자 ${winnerNumber}` : null,
       validCount: validPickers.length,
       evaluatedAt: now,
     };
     this.subRoundHistory.push(subRoundRecord);
     this.lastReveal = subRoundRecord;
 
-    // 1) 전원 이탈/시간 초과로 유효 제출자 0명
+    // 1) 전원 이탈/시간 초과로 유효 제출자 0명 (단, 중도 이탈로 생존자 1명 남은 경우는 부전승)
+    const aliveRemaining = [...this.players.values()].filter((p) => !p.eliminated);
     if (validPickers.length === 0) {
+      if (!timedOut && aliveRemaining.length === 1) {
+        const sole = aliveRemaining[0];
+        this.finishRound({
+          outcome: 'WINNER',
+          summaryText: `🏆 타 참가자 이탈로 최후 생존자 ${sole.member}님이 부전승 우승했습니다!`,
+          winner: sole.member,
+          winnerNumber: null,
+          winnerChoiceLabel: '상대 이탈 부전승',
+          buckets,
+        });
+        return;
+      }
       this.finishRound({
         outcome: 'NO_SURVIVORS',
         summaryText: '전원 탈락(이탈 또는 시간 초과)으로 우승자 없이 종료되었습니다.',
         winner: null,
         winnerNumber: null,
+        winnerChoiceLabel: null,
         buckets,
       });
       return;
@@ -550,15 +833,13 @@ export class GuessingGameEngine {
 
     // 2) 단독 최저 숫자 우승자 탄생!
     if (winner && winnerNumber !== null) {
-      const isSolo = this.players.size === 1;
-      const summaryText = isSolo
-        ? `🎉 ${winner}님이 단독 입장 + 숫자 [${winnerNumber}] 선택으로 손쉽게 우승했습니다!`
-        : `🏆 ${winner}님이 중복 없는 최저 숫자 [${winnerNumber}]로 단독 우승했습니다!`;
+      const summaryText = `🏆 ${winner}님이 중복 없는 최저 숫자 [${winnerNumber}]로 단독 우승했습니다!`;
       this.finishRound({
         outcome: 'WINNER',
         summaryText,
         winner,
         winnerNumber,
+        winnerChoiceLabel: `숫자 ${winnerNumber}`,
         buckets,
       });
       return;
@@ -588,11 +869,12 @@ export class GuessingGameEngine {
       summaryText: `🤝 서든데스 ${MAX_SUDDEN_DEATH}차전까지 전원 중복 충돌! 이번 판은 무승부로 종료되었습니다.`,
       winner: null,
       winnerNumber: null,
+      winnerChoiceLabel: null,
       buckets,
     });
   }
 
-  async finishRound({ outcome, summaryText, winner, winnerNumber, buckets }) {
+  async finishRound({ outcome, summaryText, winner, winnerNumber, winnerChoiceLabel = null, buckets }) {
     this.clearTimers();
     const now = Date.now();
     this.phase = 'FINISHED';
@@ -610,7 +892,9 @@ export class GuessingGameEngine {
         const res = await grantMinigameWinnerTickets(winner, {
           roundId: this.roundId,
           mode: this.mode,
+          gameType: this.gameType,
           winnerNumber,
+          winnerChoiceLabel,
           participantsCount: this.players.size,
           suddenDeathCount: this.suddenDeathCount,
         });
@@ -624,10 +908,12 @@ export class GuessingGameEngine {
     const summary = {
       roundId: this.roundId,
       mode: this.mode,
+      gameType: this.gameType,
       outcome,
       summaryText,
       winner,
       winnerNumber,
+      winnerChoiceLabel,
       rewardTickets: rewardGranted ? REWARD_TICKETS : 0,
       newTicketBalance,
       participantsCount: this.players.size,
@@ -657,16 +943,24 @@ export class GuessingGameEngine {
     // 실전(정규/게릴라) 라운드는 DB 히스토리 저장 & 텔레그램 알림
     if (this.mode !== 'test' && outcome !== 'NO_PLAYERS') {
       saveMinigameHistory(summary).catch(() => {});
-      const modeName = this.mode === 'guerrilla' ? '게릴라 눈치게임' : '정규 눈치게임(14:00)';
+      const modeName = this.mode === 'guerrilla' ? '게릴라 미니게임' : '정규 미니게임(14:00)';
+      const winDetailText =
+        this.gameType === 'solo'
+          ? '단독 입장 자동 승리'
+          : this.gameType === 'rps'
+          ? `가위바위보 ${winnerChoiceLabel || ''}`
+          : winnerNumber !== null
+          ? `숫자 ${winnerNumber}`
+          : winnerChoiceLabel || '부전승';
       const teleMsg =
         outcome === 'WINNER'
           ? `🎲 <b>[AIAL ${modeName} 결과]</b>\n` +
             `━━━━━━━━━━━━━━━━━━\n` +
-            `🏆 <b>단독 우승:</b> <b>${winner}</b> (숫자 <b>${winnerNumber}</b>)\n` +
+            `🏆 <b>단독 우승:</b> <b>${winner}</b> (${winDetailText})\n` +
             `🎟️ <b>보상 지급:</b> 뽑기권 <b>+${REWARD_TICKETS}장</b>${
               newTicketBalance !== null ? ` (보유 ${newTicketBalance}장)` : ''
             }\n` +
-            `👥 <b>참가 인원:</b> ${this.players.size}명 (서든데스 ${this.suddenDeathCount}회)\n` +
+            `👥 <b>참가 인원:</b> ${this.players.size}명 (데스매치/서든데스 ${this.suddenDeathCount}회)\n` +
             `⏰ <b>종료 시각:</b> ${summary.kstTime} (KST)\n` +
             `━━━━━━━━━━━━━━━━━━`
           : `🎲 <b>[AIAL ${modeName} 결과]</b>\n` +
@@ -688,6 +982,7 @@ export class GuessingGameEngine {
   resetToIdle(announce = true) {
     this.clearTimers();
     this.phase = 'IDLE';
+    this.gameType = 'number';
     this.phaseStartedAt = Date.now();
     this.phaseEndsAt = null;
     this.suddenDeathCount = 0;
@@ -795,6 +1090,7 @@ export class GuessingGameEngine {
       onlineConnections: this.clients.size,
       phase: this.phase,
       mode: this.mode,
+      gameType: this.gameType,
       roundId: this.roundId,
       phaseStartedAt: this.phaseStartedAt,
       phaseEndsAt: this.phaseEndsAt,

@@ -32,6 +32,7 @@ import {
   ChatMessage,
   FinishedSummary,
   GameStatePayload,
+  GameType,
   NumberBucket,
 } from './types';
 import { sfx } from './sound';
@@ -39,12 +40,31 @@ import { sfx } from './sound';
 const WINNER_URL = 'https://win.silverruler.xyz';
 const GACHA_URL = 'http://oci2.silverruler.xyz:4100';
 
-const BLUFF_PRESETS = [
+const RPS_OPTIONS = [
+  { num: 1, emoji: '✌️', name: '가위', label: '✌️ 가위', hint: '보(✋)에 승리' },
+  { num: 2, emoji: '✊', name: '바위', label: '✊ 바위', hint: '가위(✌️)에 승리' },
+  { num: 3, emoji: '✋', name: '보', label: '✋ 보', hint: '바위(✊)에 승리' },
+] as const;
+
+function getRpsLabel(num: number | null | undefined): string {
+  const found = RPS_OPTIONS.find((o) => o.num === num);
+  return found ? found.label : String(num ?? '');
+}
+
+const BLUFF_PRESETS_NUMBER = [
   '나 1 간다ㅋㅋ',
   '이번엔 진짜 2 고름',
   '다들 1 피해서 내가 1 먹음',
   '3이 안전빵 아님?',
   '서든데스 가자🔥',
+];
+
+const BLUFF_PRESETS_RPS = [
+  '나 가위 낸다ㅋㅋ✌️',
+  '바위로 찍어누른다✊',
+  '무조건 보자기✋',
+  '심리전 들어간다🔥',
+  '데스매치 가자⚡',
 ];
 
 function formatCountdownMs(ms: number): string {
@@ -63,7 +83,85 @@ function formatKstTime(ts: number): string {
   return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}:${String(d.getUTCSeconds()).padStart(2, '0')}`;
 }
 
-const RevealGrid: React.FC<{ buckets: NumberBucket[]; title?: string }> = ({ buckets, title }) => {
+const RevealGrid: React.FC<{
+  buckets: NumberBucket[];
+  title?: string;
+  gameType?: GameType;
+}> = ({ buckets, title, gameType = 'number' }) => {
+  if (gameType === 'solo' || !buckets || buckets.length === 0) return null;
+
+  if (gameType === 'rps') {
+    return (
+      <div className="space-y-2.5">
+        {title && <div className="text-xs font-black text-slate-300">{title}</div>}
+        <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
+          {buckets.map((b) => {
+            const opt = RPS_OPTIONS.find((o) => o.num === b.number);
+            const isWinner = b.status === 'winner';
+            const isDup = b.status === 'duplicate';
+            const isLost = b.status === 'unique_lost';
+
+            return (
+              <div
+                key={b.number}
+                className={`p-3 sm:p-4 rounded-2xl border transition-all text-center space-y-2 ${
+                  isWinner
+                    ? 'bg-gradient-to-br from-amber-500/30 via-yellow-500/20 to-orange-500/25 border-amber-400 shadow-lg shadow-amber-500/25 ring-2 ring-amber-300/60'
+                    : isDup
+                    ? 'bg-amber-950/50 border-amber-400/70'
+                    : isLost
+                    ? 'bg-slate-900/90 border-rose-500/40'
+                    : 'bg-slate-950/60 border-slate-800/80 opacity-55'
+                }`}
+              >
+                <div className="text-3xl sm:text-4xl leading-none">{opt?.emoji || b.number}</div>
+                <div className="text-xs sm:text-sm font-black text-white">{opt?.name || b.label}</div>
+                <div className="flex justify-center">
+                  {isWinner && (
+                    <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-md bg-amber-400 text-slate-950 text-[10px] font-black">
+                      <Crown className="w-3 h-3" />
+                      승리
+                    </span>
+                  )}
+                  {isDup && (
+                    <span className="px-2 py-0.5 rounded-md bg-amber-500/25 border border-amber-400/50 text-amber-200 text-[10px] font-black">
+                      🤝 무승부
+                    </span>
+                  )}
+                  {isLost && (
+                    <span className="px-2 py-0.5 rounded-md bg-rose-500/20 border border-rose-400/40 text-rose-200 text-[10px] font-bold">
+                      패배
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-wrap justify-center gap-1 min-h-[22px]">
+                  {b.members.length === 0 ? (
+                    <span className="text-[10px] text-slate-600">-</span>
+                  ) : (
+                    b.members.map((m) => (
+                      <span
+                        key={m}
+                        className={`px-2 py-0.5 rounded-md text-[10px] sm:text-xs font-black truncate max-w-full ${
+                          isWinner
+                            ? 'bg-amber-300 text-slate-950'
+                            : isDup
+                            ? 'bg-amber-500/25 text-amber-100 border border-amber-400/40'
+                            : 'bg-slate-800 text-slate-300'
+                        }`}
+                      >
+                        {m}
+                      </span>
+                    ))
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-2.5">
       {title && <div className="text-xs font-black text-slate-300">{title}</div>}
@@ -318,7 +416,19 @@ export default function App() {
     }
   }, [chatMessages]);
 
-  // 단계 전환 사운드 & 우승 폭죽 & 기록 갱신
+  // 첫 사용자 인터랙션 시 브라우저 오디오 자동재생 잠금 해제 + 언마운트 시 사운드 정리
+  useEffect(() => {
+    const onInteract = () => sfx.unlock();
+    window.addEventListener('pointerdown', onInteract, { passive: true });
+    window.addEventListener('keydown', onInteract, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', onInteract);
+      window.removeEventListener('keydown', onInteract);
+      sfx.stopAllTracks();
+    };
+  }, []);
+
+  // 단계 전환 사운드(5sec_count.mp3 / ggame_bgm.mp3) & 우승 폭죽 & 기록 갱신
   useEffect(() => {
     if (!game) return;
     const prev = lastPhaseRef.current;
@@ -326,10 +436,16 @@ export default function App() {
       lastPhaseRef.current = game.phase;
       setDraftPick(null);
       if (game.phase === 'WARNING') {
-        sfx.warning();
+        sfx.playFiveSecCountdown();
+      } else if (game.phase === 'PICKING') {
+        sfx.stopFiveSecCountdown();
+        sfx.startBgm();
       } else if (game.phase === 'COLLISION') {
+        sfx.stopFiveSecCountdown();
+        sfx.startBgm();
         sfx.collision();
       } else if (game.phase === 'FINISHED') {
+        sfx.stopAllTracks();
         fetchHistory();
         const summary = game.lastFinishedSummary;
         if (
@@ -345,6 +461,8 @@ export default function App() {
             origin: { y: 0.55 },
           });
         }
+      } else {
+        sfx.stopAllTracks();
       }
     }
   }, [game, fetchHistory]);
@@ -406,7 +524,8 @@ export default function App() {
   const phaseRemainSec = Math.ceil(phaseRemainMs / 1000);
 
   useEffect(() => {
-    if (!game || (game.phase !== 'PICKING' && game.phase !== 'WARNING')) {
+    // WARNING 단계는 5sec_count.mp3가 재생되므로 PICKING 잔여 10초 미만일 때만 틱 효과음 재생
+    if (!game || game.phase !== 'PICKING') {
       lastUrgentSecRef.current = -1;
       return;
     }
@@ -515,7 +634,8 @@ export default function App() {
       }
 
       if (game.phase === 'PICKING' && game.myMember && !game.myEliminated && game.myPick === null) {
-        if (e.key >= '1' && e.key <= '9') {
+        const isRps = game.gameType === 'rps';
+        if (isRps ? e.key >= '1' && e.key <= '3' : e.key >= '1' && e.key <= '9') {
           e.preventDefault();
           setDraftPick(Number(e.key));
           sfx.tick(false);
@@ -782,27 +902,27 @@ export default function App() {
                   {/* 규칙 4카드 */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
                     <div className="p-3.5 rounded-2xl bg-slate-950/80 border border-slate-800 space-y-1">
-                      <div className="font-black text-fuchsia-300">1. 14:00 ~ 14:03 입장 & 14:03 마감</div>
+                      <div className="font-black text-fuchsia-300">1. 인원별 자동 모드 전환</div>
                       <p className="text-slate-400 leading-relaxed">
-                        3분간 대기실 입장 가능 (1인 1닉 · 동일 IP 중복 차단). 14:03 정각에 입장이 즉시 닫힙니다. 혼자 입장해도 게임 진행!
+                        <strong className="text-emerald-300">1명</strong> 단독 입장 시 즉시 자동 승리 · <strong className="text-amber-300">2명</strong>은 <strong className="text-white">✊✌️✋ 가위바위보</strong> · <strong className="text-cyan-300">3명 이상</strong>은 1~9 눈치게임으로 자동 진행!
                       </p>
                     </div>
                     <div className="p-3.5 rounded-2xl bg-slate-950/80 border border-rose-500/30 space-y-1">
                       <div className="font-black text-rose-300">2. 마감 후 이탈 = 즉시 탈락(OUT)</div>
                       <p className="text-slate-400 leading-relaxed">
-                        14:03 마감 이후 새로고침·다른 앱 전환·화면 꺼짐·연결 끊김 시 즉시 탈락 처리되니 화면을 꼭 유지하세요.
+                        14:03 마감 이후 5초 카운트다운부터 새로고침·다른 앱 전환·화면 꺼짐·연결 끊김 시 즉시 탈락 처리되니 화면을 꼭 유지하세요.
                       </p>
                     </div>
                     <div className="p-3.5 rounded-2xl bg-slate-950/80 border border-cyan-500/30 space-y-1">
-                      <div className="font-black text-cyan-300">3. 30초 내 1~9 선택 · 중복은 패배!</div>
+                      <div className="font-black text-cyan-300">3. 30초 내 비밀 선택 · 중복은 패배!</div>
                       <p className="text-slate-400 leading-relaxed">
-                        가장 낮은 숫자가 이기지만, 2명 이상 겹친 숫자는 전부 탈락! 중복되지 않은 가장 낮은 숫자를 고른 <strong className="text-white">단 1명</strong>이 승리합니다.
+                        3인 이상은 1~9 중 중복되지 않은 가장 낮은 숫자, 2인은 가위·바위·보로 승부를 가립니다.
                       </p>
                     </div>
                     <div className="p-3.5 rounded-2xl bg-slate-950/80 border border-amber-500/30 space-y-1">
-                      <div className="font-black text-amber-300">4. 우승 뽑기권 +5장 · 서든데스 3회</div>
+                      <div className="font-black text-amber-300">4. 우승 뽑기권 +5장 · 데스매치 3회</div>
                       <p className="text-slate-400 leading-relaxed">
-                        단독 우승자에게 뽑기권 <strong className="text-amber-200">+5장 즉시 지급</strong>! 전원 중복 충돌 시 30초 서든데스 재경기(최대 3회)로 승부를 가립니다.
+                        단독 우승자에게 뽑기권 <strong className="text-amber-200">+5장 즉시 지급</strong>! 비기거나 전원 중복 시 최대 3회 데스매치/서든데스 진행 (3회 모두 비기면 승자 없음).
                       </p>
                     </div>
                   </div>
@@ -817,7 +937,10 @@ export default function App() {
                       <p className="text-xs sm:text-sm font-bold text-white">
                         {game.lastFinishedSummary.summaryText}
                       </p>
-                      <RevealGrid buckets={game.lastFinishedSummary.buckets} />
+                      <RevealGrid
+                        buckets={game.lastFinishedSummary.buckets}
+                        gameType={game.lastFinishedSummary.gameType}
+                      />
                     </div>
                   )}
                 </section>
@@ -870,7 +993,11 @@ export default function App() {
                             <span className="text-emerald-300">{game.myMember}</span>님 입장 완료!
                           </div>
                           <div className="text-xs text-slate-300">
-                            마감까지 화면을 켜둔 채 대기하세요. (혼자 입장해도 시작됩니다!)
+                            {game.players.length === 1
+                              ? '현재 1명 입장 — 이대로 마감되면 게임 없이 즉시 자동 승리!'
+                              : game.players.length === 2
+                              ? '현재 2명 입장 — 마감 시 ✊✌️✋ 가위바위보 1:1 대결로 진행됩니다!'
+                              : `현재 ${game.players.length}명 입장 — 마감 시 1~9 눈치게임으로 진행됩니다!`}
                           </div>
                         </div>
                       </div>
@@ -924,20 +1051,22 @@ export default function App() {
                 </section>
               )}
 
-              {/* 3) WARNING (마감 직후 4초 이탈 경고 카운트다운) */}
+              {/* 3) WARNING (마감 직후 5초 이탈 경고 카운트다운 + 5sec_count.mp3) */}
               {game.phase === 'WARNING' && (
                 <section className="p-6 sm:p-10 rounded-3xl bg-gradient-to-b from-rose-950/85 via-slate-950 to-slate-950 border-2 border-rose-500 shadow-2xl text-center space-y-4 animate-pulse">
                   <div className="w-16 h-16 mx-auto rounded-2xl bg-rose-500/25 border border-rose-400 flex items-center justify-center">
                     <ShieldAlert className="w-9 h-9 text-rose-300" />
                   </div>
                   <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-500 text-white text-xs font-black">
-                    🚨 입장 마감 완료 · 총 {game.players.length}명 참가 확정
+                    {game.gameType === 'rps'
+                      ? '🚨 입장 마감 · 2명 확정 → ✊✌️✋ 가위바위보 1:1 대결!'
+                      : `🚨 입장 마감 완료 · 총 ${game.players.length}명 1~9 눈치게임 확정`}
                   </div>
                   <h2 className="text-xl sm:text-2xl font-black text-white break-keep">
                     지금부터 새로고침 · 화면 이탈 시 즉시 탈락(OUT)!
                   </h2>
                   <p className="text-xs sm:text-sm text-rose-200 break-keep">
-                    다른 앱으로 전환하거나 새로고침하면 숫자 선택 기회 없이 바로 탈락 처리됩니다.
+                    다른 앱으로 전환하거나 새로고침하면 선택 기회 없이 바로 탈락 처리됩니다.
                   </p>
                   <div className="text-5xl font-black font-mono text-amber-300 pt-1">
                     {Math.max(1, phaseRemainSec)}
@@ -945,7 +1074,7 @@ export default function App() {
                 </section>
               )}
 
-              {/* 4) PICKING (30초 숫자 선택 / 서든데스) */}
+              {/* 4) PICKING (30초 숫자 선택 or 2인 가위바위보 / 데스매치) */}
               {game.phase === 'PICKING' && (
                 <section className="p-4 sm:p-6 rounded-3xl bg-gradient-to-b from-slate-900 via-slate-900 to-slate-950 border border-cyan-500/50 shadow-2xl space-y-4">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -954,10 +1083,16 @@ export default function App() {
                         className={`px-3 py-1 rounded-full text-xs font-black border ${
                           game.suddenDeathCount > 0
                             ? 'bg-amber-500/25 border-amber-400 text-amber-200 animate-pulse'
+                            : game.gameType === 'rps'
+                            ? 'bg-fuchsia-500/20 border-fuchsia-400/50 text-fuchsia-200'
                             : 'bg-cyan-500/20 border-cyan-400/50 text-cyan-200'
                         }`}
                       >
-                        {game.suddenDeathCount === 0
+                        {game.gameType === 'rps'
+                          ? game.suddenDeathCount === 0
+                            ? '✊✌️✋ 1:1 가위바위보 본선'
+                            : `⚡ 가위바위보 데스매치 (${game.suddenDeathCount}/${game.maxSuddenDeath}차전)`
+                          : game.suddenDeathCount === 0
                           ? '🎯 본선 라운드'
                           : `⚡ 서든데스 재경기 (${game.suddenDeathCount}/${game.maxSuddenDeath}차전)`}
                       </span>
@@ -1003,14 +1138,69 @@ export default function App() {
                     <div className="p-6 sm:p-8 rounded-2xl bg-gradient-to-br from-emerald-950/60 via-slate-950 to-cyan-950/40 border border-emerald-400/60 text-center space-y-3">
                       <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-xs font-black">
                         <Lock className="w-3.5 h-3.5" />
-                        <span>비밀 숫자 제출 완료 (타인 비공개)</span>
+                        <span>
+                          {game.gameType === 'rps'
+                            ? '비밀 패 제출 완료 (상대 비공개)'
+                            : '비밀 숫자 제출 완료 (타인 비공개)'}
+                        </span>
                       </div>
-                      <div className="text-6xl font-black font-mono text-amber-300 drop-shadow">
-                        {game.myPick}
+                      <div className="text-5xl sm:text-6xl font-black font-mono text-amber-300 drop-shadow">
+                        {game.gameType === 'rps' ? getRpsLabel(game.myPick) : game.myPick}
                       </div>
                       <p className="text-xs text-slate-300">
-                        다른 참가자들의 선택을 기다리고 있습니다... <strong className="text-rose-300">결과 공개까지 화면을 유지하세요!</strong>
+                        {game.gameType === 'rps'
+                          ? '상대의 선택을 기다리고 있습니다... '
+                          : '다른 참가자들의 선택을 기다리고 있습니다... '}
+                        <strong className="text-rose-300">결과 공개까지 화면을 유지하세요!</strong>
                       </p>
+                    </div>
+                  ) : game.gameType === 'rps' ? (
+                    <div className="space-y-3.5">
+                      <div className="text-xs sm:text-sm text-slate-300 text-center font-bold">
+                        1:1 <strong className="text-fuchsia-300">가위 · 바위 · 보</strong> 중 하나를 선택하세요! (비기면 데스매치 최대 3회)
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
+                        {RPS_OPTIONS.map((opt) => {
+                          const isSelected = draftPick === opt.num;
+                          return (
+                            <button
+                              key={opt.num}
+                              type="button"
+                              onClick={() => {
+                                setDraftPick(opt.num);
+                                sfx.tick(false);
+                              }}
+                              className={`py-5 sm:py-7 px-2 rounded-2xl border-2 transition-all cursor-pointer active:scale-95 flex flex-col items-center justify-center gap-1.5 ${
+                                isSelected
+                                  ? 'bg-gradient-to-br from-amber-400 via-orange-400 to-fuchsia-500 text-slate-950 border-amber-200 shadow-xl shadow-amber-500/30 scale-[1.03]'
+                                  : 'bg-slate-950/90 hover:bg-slate-800/90 border-slate-700 hover:border-fuchsia-400/70 text-white'
+                              }`}
+                            >
+                              <span className="text-4xl sm:text-5xl leading-none">{opt.emoji}</span>
+                              <span className="text-base sm:text-lg font-black">{opt.name}</span>
+                              <span
+                                className={`text-[10px] font-bold ${
+                                  isSelected ? 'text-slate-900' : 'text-slate-400'
+                                }`}
+                              >
+                                {opt.hint}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={draftPick === null}
+                        onClick={handleConfirmPick}
+                        className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-fuchsia-500 via-pink-500 to-amber-500 hover:from-fuchsia-400 hover:to-amber-400 text-white font-black text-sm sm:text-base shadow-xl shadow-fuchsia-500/25 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed transition-all active:scale-[0.99]"
+                      >
+                        {draftPick !== null
+                          ? `🔒 [${getRpsLabel(draftPick)}] 확정 제출하기 (변경 불가)`
+                          : '위에서 가위 · 바위 · 보 중 하나를 선택하세요'}
+                      </button>
                     </div>
                   ) : (
                     <div className="space-y-3">
@@ -1069,23 +1259,34 @@ export default function App() {
                 </section>
               )}
 
-              {/* 5) COLLISION (전원 중복 충돌 -> 서든데스 전환) */}
+              {/* 5) COLLISION (전원 중복 충돌 / 가위바위보 무승부 -> 서든데스/데스매치 전환) */}
               {game.phase === 'COLLISION' && game.lastReveal && (
                 <section className="p-5 sm:p-6 rounded-3xl bg-gradient-to-b from-rose-950/70 via-slate-900 to-slate-950 border-2 border-amber-400/80 shadow-2xl space-y-4">
                   <div className="text-center space-y-1.5">
                     <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-500 text-white text-xs font-black animate-bounce">
                       <Zap className="w-3.5 h-3.5" />
-                      <span>💥 전원 중복 충돌! 유일한 숫자가 없습니다!</span>
+                      <span>
+                        {game.gameType === 'rps'
+                          ? '🤝 가위바위보 무승부! 승부가 나지 않았습니다!'
+                          : '💥 전원 중복 충돌! 유일한 숫자가 없습니다!'}
+                      </span>
                     </div>
                     <h2 className="text-lg sm:text-xl font-black text-amber-300">
-                      {Math.max(1, phaseRemainSec)}초 뒤 서든데스 재경기 ({game.suddenDeathCount}/{game.maxSuddenDeath}차전 · 30초) 시작!
+                      {Math.max(1, phaseRemainSec)}초 뒤{' '}
+                      {game.gameType === 'rps' ? '데스매치' : '서든데스 재경기'} ({game.suddenDeathCount}/{game.maxSuddenDeath}차전 · 30초) 시작!
                     </h2>
                     <p className="text-xs text-rose-200">
-                      생존자는 화면을 절대 벗어나지 마세요! 곧 다시 1~9를 고릅니다!
+                      {game.gameType === 'rps'
+                        ? '화면을 절대 벗어나지 마세요! 곧 다시 가위·바위·보를 고릅니다!'
+                        : '생존자는 화면을 절대 벗어나지 마세요! 곧 다시 1~9를 고릅니다!'}
                     </p>
                   </div>
 
-                  <RevealGrid buckets={game.lastReveal.buckets} title={`${game.lastReveal.title} 공개 결과`} />
+                  <RevealGrid
+                    buckets={game.lastReveal.buckets}
+                    title={`${game.lastReveal.title} 공개 결과`}
+                    gameType={game.lastReveal.gameType || game.gameType}
+                  />
                 </section>
               )}
 
@@ -1116,8 +1317,19 @@ export default function App() {
                         <h2 className="text-2xl sm:text-3xl font-black text-white">
                           🏆 <span className="text-amber-300">{game.lastFinishedSummary.winner}</span> 단독 우승!
                         </h2>
-                        <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-2xl bg-amber-500/20 border border-amber-400/60 text-amber-200 text-xs sm:text-sm font-black">
-                          <span>우승 숫자 [{game.lastFinishedSummary.winnerNumber}]</span>
+                        <p className="text-xs sm:text-sm text-slate-300 font-bold">
+                          {game.lastFinishedSummary.summaryText}
+                        </p>
+                        <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-2xl bg-amber-500/20 border border-amber-400/60 text-amber-200 text-xs sm:text-sm font-black flex-wrap justify-center">
+                          <span>
+                            {game.lastFinishedSummary.gameType === 'solo'
+                              ? '단독 입장 자동 승리'
+                              : game.lastFinishedSummary.gameType === 'rps'
+                              ? `가위바위보 ${game.lastFinishedSummary.winnerChoiceLabel || getRpsLabel(game.lastFinishedSummary.winnerNumber)}`
+                              : game.lastFinishedSummary.winnerNumber !== null
+                              ? `우승 숫자 [${game.lastFinishedSummary.winnerNumber}]`
+                              : game.lastFinishedSummary.winnerChoiceLabel || '부전승'}
+                          </span>
                           <span>·</span>
                           {game.lastFinishedSummary.rewardTickets > 0 ? (
                             <span className="inline-flex items-center gap-1 text-emerald-300">
@@ -1141,13 +1353,18 @@ export default function App() {
 
                   <RevealGrid
                     buckets={game.lastFinishedSummary.buckets}
-                    title="최종 숫자별 선택 공개 (중복은 전원 패배 · 단독 최저 숫자 승리)"
+                    gameType={game.lastFinishedSummary.gameType}
+                    title={
+                      game.lastFinishedSummary.gameType === 'rps'
+                        ? '최종 가위바위보 결과 공개'
+                        : '최종 숫자별 선택 공개 (중복은 전원 패배 · 단독 최저 숫자 승리)'
+                    }
                   />
 
                   {game.lastFinishedSummary.subRoundHistory.length > 1 && (
                     <div className="pt-3 border-t border-slate-800 space-y-2">
                       <div className="text-xs font-black text-slate-400">
-                        📜 서든데스 이전 충돌 기록 ({game.lastFinishedSummary.subRoundHistory.length - 1}회)
+                        📜 이전 무승부/충돌 기록 ({game.lastFinishedSummary.subRoundHistory.length - 1}회)
                       </div>
                       <div className="space-y-1.5">
                         {game.lastFinishedSummary.subRoundHistory.slice(0, -1).map((sr) => (
@@ -1163,7 +1380,7 @@ export default function App() {
                                   key={b.number}
                                   className="px-2 py-0.5 rounded-md bg-rose-950/60 border border-rose-500/40 text-rose-200 font-mono"
                                 >
-                                  [{b.number}] {b.members.join(', ')}
+                                  [{(sr.gameType || game.lastFinishedSummary?.gameType) === 'rps' ? getRpsLabel(b.number) : b.number}] {b.members.join(', ')}
                                 </span>
                               ))}
                           </div>
@@ -1288,7 +1505,7 @@ export default function App() {
 
               {/* 빠른 블러핑 멘트 */}
               <div className="px-3 pt-2 pb-1 flex items-center gap-1 overflow-x-auto no-scrollbar border-t border-slate-800/80">
-                {BLUFF_PRESETS.map((preset) => (
+                {(game?.gameType === 'rps' ? BLUFF_PRESETS_RPS : BLUFF_PRESETS_NUMBER).map((preset) => (
                   <button
                     key={preset}
                     type="button"
@@ -1354,7 +1571,15 @@ export default function App() {
                       </span>
                       {h.outcome === 'WINNER' ? (
                         <span className="font-black text-amber-300">
-                          🏆 {h.winner} (숫자 {h.winnerNumber})
+                          🏆 {h.winner} (
+                          {h.gameType === 'solo'
+                            ? '단독 자동승리'
+                            : h.gameType === 'rps'
+                            ? h.winnerChoiceLabel || getRpsLabel(h.winnerNumber)
+                            : h.winnerNumber !== null
+                            ? `숫자 ${h.winnerNumber}`
+                            : h.winnerChoiceLabel || '부전승'}
+                          )
                         </span>
                       ) : (
                         <span className="font-bold text-slate-400">우승자 없음</span>

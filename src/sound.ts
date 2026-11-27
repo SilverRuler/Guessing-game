@@ -1,11 +1,132 @@
 class SoundFX {
   private ctx: AudioContext | null = null;
-  public muted = false;
+  private countdownAudio: HTMLAudioElement | null = null;
+  private bgmAudio: HTMLAudioElement | null = null;
+  private bgmWanted = false;
+  private _muted = false;
+
+  public get muted(): boolean {
+    return this._muted;
+  }
+
+  public set muted(val: boolean) {
+    this._muted = val;
+    if (this.countdownAudio) {
+      this.countdownAudio.muted = val;
+      if (val) {
+        try {
+          this.countdownAudio.pause();
+        } catch {}
+      }
+    }
+    if (this.bgmAudio) {
+      this.bgmAudio.muted = val;
+      if (val) {
+        try {
+          this.bgmAudio.pause();
+        } catch {}
+      } else if (this.bgmWanted) {
+        this.bgmAudio.play().catch(() => {});
+      }
+    }
+  }
+
+  private getCountdownAudio(): HTMLAudioElement | null {
+    if (typeof window === 'undefined') return null;
+    if (!this.countdownAudio) {
+      const a = new Audio('/assets/5sec_count.mp3');
+      a.preload = 'auto';
+      a.volume = 0.85;
+      a.muted = this._muted;
+      this.countdownAudio = a;
+    }
+    return this.countdownAudio;
+  }
+
+  private getBgmAudio(): HTMLAudioElement | null {
+    if (typeof window === 'undefined') return null;
+    if (!this.bgmAudio) {
+      const a = new Audio('/assets/ggame_bgm.mp3');
+      a.preload = 'auto';
+      a.loop = true;
+      a.volume = 0.42;
+      a.muted = this._muted;
+      this.bgmAudio = a;
+    }
+    return this.bgmAudio;
+  }
+
+  /** 첫 사용자 클릭/터치 시 브라우저 오디오 자동재생 정책 해제 */
+  public unlock() {
+    if (typeof window === 'undefined') return;
+    if (this.ctx && this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+    const cd = this.getCountdownAudio();
+    const bgm = this.getBgmAudio();
+    if (bgm && this.bgmWanted && !this._muted && bgm.paused) {
+      bgm.play().catch(() => {});
+    } else if (cd && cd.readyState === 0) {
+      try {
+        cd.load();
+      } catch {}
+    }
+  }
+
+  public playFiveSecCountdown() {
+    this.stopBgm();
+    if (this._muted) return;
+    const a = this.getCountdownAudio();
+    if (!a) return;
+    try {
+      a.pause();
+      a.currentTime = 0;
+      a.muted = this._muted;
+      a.play().catch(() => {});
+    } catch {}
+  }
+
+  public stopFiveSecCountdown() {
+    if (!this.countdownAudio) return;
+    try {
+      this.countdownAudio.pause();
+      this.countdownAudio.currentTime = 0;
+    } catch {}
+  }
+
+  public startBgm() {
+    this.bgmWanted = true;
+    if (this._muted) return;
+    const a = this.getBgmAudio();
+    if (!a) return;
+    try {
+      a.muted = this._muted;
+      if (a.paused) {
+        a.play().catch(() => {});
+      }
+    } catch {}
+  }
+
+  public stopBgm() {
+    this.bgmWanted = false;
+    if (!this.bgmAudio) return;
+    try {
+      this.bgmAudio.pause();
+      this.bgmAudio.currentTime = 0;
+    } catch {}
+  }
+
+  public stopAllTracks() {
+    this.stopFiveSecCountdown();
+    this.stopBgm();
+  }
 
   private ensure(): AudioContext | null {
-    if (this.muted || typeof window === 'undefined') return null;
+    if (this._muted || typeof window === 'undefined') return null;
     if (!this.ctx) {
-      const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const Ctx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (Ctx) this.ctx = new Ctx();
     }
     if (this.ctx && this.ctx.state === 'suspended') {

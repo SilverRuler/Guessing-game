@@ -1,5 +1,6 @@
 export type GamePhase = 'IDLE' | 'LOBBY' | 'WARNING' | 'PICKING' | 'COLLISION' | 'FINISHED';
 export type GameMode = 'regular' | 'guerrilla' | 'test';
+export type GameType = 'number' | 'rps' | 'solo';
 
 export interface MemberDef {
   id: string;
@@ -19,16 +20,19 @@ export interface PlayerView {
 
 export interface NumberBucket {
   number: number;
+  label?: string;
   members: string[];
   status: 'empty' | 'duplicate' | 'winner' | 'unique_lost';
 }
 
 export interface SubRoundRecord {
   step: number;
+  gameType?: GameType;
   title: string;
   buckets: NumberBucket[];
   winner: string | null;
   winnerNumber: number | null;
+  winnerChoiceLabel?: string | null;
   validCount: number;
   evaluatedAt: number;
 }
@@ -36,10 +40,12 @@ export interface SubRoundRecord {
 export interface FinishedSummary {
   roundId: string;
   mode: GameMode;
+  gameType?: GameType;
   outcome: 'WINNER' | 'DRAW_MAX_RETRIES' | 'NO_SURVIVORS' | 'NO_PLAYERS';
   summaryText: string;
   winner: string | null;
   winnerNumber: number | null;
+  winnerChoiceLabel?: string | null;
   rewardTickets: number;
   newTicketBalance: number | null;
   participantsCount: number;
@@ -61,6 +67,7 @@ export interface GameStatePayload {
   onlineConnections: number;
   phase: GamePhase;
   mode: GameMode;
+  gameType?: GameType;
   roundId: string | null;
   phaseStartedAt: number;
   phaseEndsAt: number | null;
