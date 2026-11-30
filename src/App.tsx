@@ -669,9 +669,9 @@ export default function App() {
   const isModeTest = game?.mode === 'test';
   const modeBadgeText =
     game?.mode === 'regular'
-      ? '⏰ 14:00 정규전 · 뽑기권 +5장'
+      ? '⏰ 14:00 정규전 · 가챠권 +5장'
       : game?.mode === 'guerrilla'
-      ? '🔥 게릴라 실전 · 뽑기권 +5장'
+      ? '🔥 게릴라 실전 · 가챠권 +5장'
       : '🧪 테스트 연습방 (티켓 미지급)';
 
   return (
@@ -699,7 +699,7 @@ export default function App() {
                   </span>
                 </h1>
                 <p className="text-[10px] sm:text-xs text-slate-400">
-                  매일 14:00~14:03 입장 · 단독 1명 우승 시 <strong className="text-amber-300">뽑기권 +5장</strong>
+                  매일 14:00~14:03 입장 · 단독 1명 우승 시 <strong className="text-amber-300">가챠권 +5장</strong>
                 </p>
               </div>
             </div>
@@ -726,8 +726,8 @@ export default function App() {
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/45 text-cyan-200 text-xs font-black transition-colors"
             >
               <Gamepad2 className="w-3.5 h-3.5 text-cyan-300" />
-              <span className="hidden sm:inline">뽑기하러 가기</span>
-              <span className="sm:hidden">뽑기</span>
+              <span className="hidden sm:inline">가챠하러 가기</span>
+              <span className="sm:hidden">가챠</span>
             </a>
 
             <button
@@ -920,9 +920,9 @@ export default function App() {
                       </p>
                     </div>
                     <div className="p-3.5 rounded-2xl bg-slate-950/80 border border-amber-500/30 space-y-1">
-                      <div className="font-black text-amber-300">4. 우승 뽑기권 +5장 · 데스매치 3회</div>
+                      <div className="font-black text-amber-300">4. 우승 가챠권 +5장 · 데스매치 3회</div>
                       <p className="text-slate-400 leading-relaxed">
-                        단독 우승자에게 뽑기권 <strong className="text-amber-200">+5장 즉시 지급</strong>! 비기거나 전원 중복 시 최대 3회 데스매치/서든데스 진행 (3회 모두 비기면 승자 없음).
+                        단독 우승자에게 가챠권 <strong className="text-amber-200">+5장 즉시 지급</strong>! 비기거나 전원 중복 시 최대 3회 데스매치/서든데스 진행 (3회 모두 비기면 승자 없음).
                       </p>
                     </div>
                   </div>
@@ -1334,7 +1334,7 @@ export default function App() {
                           {game.lastFinishedSummary.rewardTickets > 0 ? (
                             <span className="inline-flex items-center gap-1 text-emerald-300">
                               <Ticket className="w-4 h-4" />
-                              뽑기권 +{game.lastFinishedSummary.rewardTickets}장 지급 완료!
+                              가챠권 +{game.lastFinishedSummary.rewardTickets}장 지급 완료!
                             </span>
                           ) : (
                             <span className="text-cyan-300">테스트 모드 (티켓 미지급)</span>
@@ -1550,7 +1550,7 @@ export default function App() {
               <Trophy className="w-4 h-4 text-amber-400" />
               <span>최근 눈치게임 기록</span>
             </h2>
-            <span className="text-[11px] text-slate-400">실전(정규/게릴라) 우승 시 뽑기권 +5장 자동 적립</span>
+            <span className="text-[11px] text-slate-400">실전(정규/게릴라) 우승 시 가챠권 +5장 자동 적립</span>
           </div>
 
           {history.length === 0 ? (

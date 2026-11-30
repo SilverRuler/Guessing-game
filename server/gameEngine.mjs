@@ -152,9 +152,9 @@ export class GuessingGameEngine {
 
     const modeTitle =
       mode === 'regular'
-        ? '정규 눈치게임 (14:00~14:03 · 뽑기권 +5장)'
+        ? '정규 눈치게임 (14:00~14:03 · 가챠권 +5장)'
         : mode === 'guerrilla'
-        ? '게릴라 눈치게임 (실전 · 뽑기권 +5장)'
+        ? '게릴라 눈치게임 (실전 · 가챠권 +5장)'
         : '테스트 연습방 (티켓 미지급)';
 
     this.addSystemChat(
@@ -934,7 +934,7 @@ export class GuessingGameEngine {
 
     if (rewardGranted) {
       this.addSystemChat(
-        `🎟️ ${winner}님에게 뽑기권 +${REWARD_TICKETS}장이 즉시 지급되었습니다! (보유 ${newTicketBalance}장)`
+        `🎟️ ${winner}님에게 가챠권 +${REWARD_TICKETS}장이 즉시 지급되었습니다! (보유 ${newTicketBalance}장)`
       );
     } else {
       this.addSystemChat(summaryText);
@@ -957,7 +957,7 @@ export class GuessingGameEngine {
           ? `🎲 <b>[AIAL ${modeName} 결과]</b>\n` +
             `━━━━━━━━━━━━━━━━━━\n` +
             `🏆 <b>단독 우승:</b> <b>${winner}</b> (${winDetailText})\n` +
-            `🎟️ <b>보상 지급:</b> 뽑기권 <b>+${REWARD_TICKETS}장</b>${
+            `🎟️ <b>보상 지급:</b> 가챠권 <b>+${REWARD_TICKETS}장</b>${
               newTicketBalance !== null ? ` (보유 ${newTicketBalance}장)` : ''
             }\n` +
             `👥 <b>참가 인원:</b> ${this.players.size}명 (데스매치/서든데스 ${this.suddenDeathCount}회)\n` +

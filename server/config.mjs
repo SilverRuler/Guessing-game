@@ -144,7 +144,7 @@ export function isAdminCreds(id, pw) {
 }
 
 /**
- * 우승자에게 AIAL 뽑기권 +5장 원자적 지급 + gacha_logs 기록
+ * 우승자에게 AIAL 가챠권 +5장 원자적 지급 + gacha_logs 기록
  */
 export async function grantMinigameWinnerTickets(member, meta = {}) {
   const db = await getDb();
@@ -170,7 +170,7 @@ export async function grantMinigameWinnerTickets(member, meta = {}) {
       : meta.gameType === 'rps'
       ? `가위바위보 [${meta.winnerChoiceLabel || meta.winnerNumber}] 승리`
       : `단독 최저 숫자 [${meta.winnerNumber}] 우승`;
-  const msg = `🎲 [${modeLabel} 우승] ${member}님이 ${winDetail}로 뽑기권 +${REWARD_TICKETS}장을 획득했습니다! (보유 ${newBalance}장)`;
+  const msg = `🎲 [${modeLabel} 우승] ${member}님이 ${winDetail}로 가챠권 +${REWARD_TICKETS}장을 획득했습니다! (보유 ${newBalance}장)`;
 
   await db.collection('gacha_logs').insertOne({
     _id: logId,
