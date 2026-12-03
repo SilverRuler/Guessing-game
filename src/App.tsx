@@ -38,7 +38,7 @@ import {
 import { sfx } from './sound';
 
 const WINNER_URL = 'https://win.silverruler.xyz';
-const GACHA_URL = 'http://oci2.silverruler.xyz:4100';
+const GACHA_URL = 'https://gacha3.silverruler.xyz';
 
 const RPS_OPTIONS = [
   { num: 1, emoji: '✌️', name: '가위', label: '✌️ 가위', hint: '보(✋)에 승리' },
@@ -1315,7 +1315,8 @@ export default function App() {
                           <Crown className="w-9 h-9 text-amber-300" />
                         </div>
                         <h2 className="text-2xl sm:text-3xl font-black text-white">
-                          🏆 <span className="text-amber-300">{game.lastFinishedSummary.winner}</span> 단독 우승!
+                          🏆 <span className="text-amber-300">{game.lastFinishedSummary.winner}</span>{' '}
+                          {game.lastFinishedSummary.gameType === 'solo' ? '단독 우승!' : '우승!'}
                         </h2>
                         <p className="text-xs sm:text-sm text-slate-300 font-bold">
                           {game.lastFinishedSummary.summaryText}

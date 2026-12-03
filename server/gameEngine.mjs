@@ -833,7 +833,7 @@ export class GuessingGameEngine {
 
     // 2) 단독 최저 숫자 우승자 탄생!
     if (winner && winnerNumber !== null) {
-      const summaryText = `🏆 ${winner}님이 중복 없는 최저 숫자 [${winnerNumber}]로 단독 우승했습니다!`;
+      const summaryText = `🏆 ${winner}님이 중복 없는 최저 숫자 [${winnerNumber}]로 우승했습니다!`;
       this.finishRound({
         outcome: 'WINNER',
         summaryText,
