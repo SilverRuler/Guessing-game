@@ -35,8 +35,8 @@ export const PORT = Number(process.env.GUESSING_PORT || process.env.PORT || 4501
 export const ADMIN_ID = process.env.ADMIN_ID || 'aaa';
 export const ADMIN_PW = process.env.ADMIN_PW || 'bbb';
 export const REWARD_TICKETS = 5;
-export const WINNER_SITE_URL = process.env.WINNER_SITE_URL || 'https://win.silverruler.xyz';
-export const GACHA_SITE_URL = process.env.GACHA_SITE_URL || 'http://oci2.silverruler.xyz:4100';
+export const WINNER_SITE_URL = process.env.WINNER_SITE_URL || 'https://win.silverruler.cloud';
+export const GACHA_SITE_URL = process.env.GACHA_SITE_URL || 'https://gacha2.silverruler.cloud';
 
 export const MEMBERS = [
   { id: 'gye', name: '계', color: 'emerald' },

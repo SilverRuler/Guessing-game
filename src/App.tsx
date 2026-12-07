@@ -37,8 +37,8 @@ import {
 } from './types';
 import { sfx } from './sound';
 
-const WINNER_URL = 'https://win.silverruler.xyz';
-const GACHA_URL = 'https://gacha2.silverruler.xyz';
+const WINNER_URL = 'https://win.silverruler.cloud';
+const GACHA_URL = 'https://gacha2.silverruler.cloud';
 
 const RPS_OPTIONS = [
   { num: 1, emoji: '✌️', name: '가위', label: '✌️ 가위', hint: '보(✋)에 승리' },
